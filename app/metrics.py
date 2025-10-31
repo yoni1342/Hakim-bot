@@ -24,12 +24,12 @@ class BotMetrics:
         self.requests_per_hour = defaultdict(int)
         self.language_usage = defaultdict(int)
         self.error_count = 0
-        self.translation_times = deque(maxlen=100)
+    # Translation timing removed; handled by Addis Assistant API
         self.ai_generation_times = deque(maxlen=100)
         self.start_time = datetime.now()
 
     def record_request(self, user_id: str, response_time: float, language: str = 'en',
-                      translation_time: float = 0, ai_time: float = 0, error: bool = False):
+                      ai_time: float = 0, error: bool = False):
         """Record a request with all timing details"""
         with metrics_lock:
             self.total_requests += 1
@@ -44,9 +44,7 @@ class BotMetrics:
             # Track language usage
             self.language_usage[language] += 1
 
-            # Track component timings
-            if translation_time > 0:
-                self.translation_times.append(translation_time)
+            # Track AI generation timings
             if ai_time > 0:
                 self.ai_generation_times.append(ai_time)
 
@@ -59,11 +57,8 @@ class BotMetrics:
             return 0
         return sum(self.response_times) / len(self.response_times)
 
-    def get_average_translation_time(self):
-        """Get average translation time"""
-        if not self.translation_times:
-            return 0
-        return sum(self.translation_times) / len(self.translation_times)
+
+    # Translation timing removed
 
     def get_average_ai_time(self):
         """Get average AI generation time"""
@@ -95,7 +90,7 @@ class BotMetrics:
                 'total_requests': self.total_requests,
                 'unique_users': len(self.total_users),
                 'average_response_time': round(self.get_average_response_time(), 2),
-                'average_translation_time': round(self.get_average_translation_time(), 2),
+                # 'average_translation_time': round(self.get_average_translation_time(), 2),
                 'average_ai_time': round(self.get_average_ai_time(), 2),
                 'requests_last_hour': self.get_requests_last_hour(),
                 'error_count': self.error_count,
@@ -117,7 +112,7 @@ class RequestTimer:
         self.user_id = user_id
         self.language = language
         self.start_time = None
-        self.translation_time = 0
+    # Translation timing removed
         self.ai_time = 0
         self.error = False
 
@@ -135,16 +130,14 @@ class RequestTimer:
             user_id=self.user_id,
             response_time=total_time,
             language=self.language,
-            translation_time=self.translation_time,
             ai_time=self.ai_time,
             error=self.error
         )
 
-        logger.info(f"Request completed in {total_time:.2f}s (AI: {self.ai_time:.2f}s, Translation: {self.translation_time:.2f}s)")
+        logger.info(f"Request completed in {total_time:.2f}s (AI: {self.ai_time:.2f}s)")
 
-    def set_translation_time(self, duration: float):
-        """Set translation time"""
-        self.translation_time = duration
+
+    # Translation timing removed
 
     def set_ai_time(self, duration: float):
         """Set AI generation time"""

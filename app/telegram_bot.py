@@ -1,7 +1,7 @@
+
 from app.model import generate_response
 from app.memory import add_to_memory, clear_user_memory, get_all_memories
 from app.metrics import RequestTimer
-from app.translator import detect_language
 import telebot
 import logging
 import time
@@ -17,15 +17,13 @@ bot = telebot.TeleBot(TELEGRAM_TOKEN)
 def send_welcome(message):
     user_id = str(message.from_user.id)
     welcome_msg = (
-        "Hello! I am your AI medical assistant. How can I help you today?\n\n"
-        "I can help with:\n"
-        "• Symptom advice (headache, fever, stomach pain, etc.)\n"
-        "• Drug information\n"
-        "• General health questions\n\n"
-        "I understand multiple languages including Amharic (አማርኛ), Afan Oromo, Tigrinya (ትግርኛ), and Somali!\n"
-        "Just ask your question in any language and I'll respond in the same language.\n\n"
-        "Commands:\n"
-        "/clear - Clear conversation memory"
+       "👋 ሰላም! የጤና ረዳት ቦት ነኝ።\n\n"
+        "በአማርኛ የጤና ጉዳዮችን ልረዳዎት እችላለሁ።\n\n"
+        "ለምሳሌ ይህን ልትጠይቁ ትችላላችሁ፦\n"
+        "• ራስ ምታት ምን ማለት ነው?\n"
+        "• ሆድ ማቃጠል ምን ማድረግ አለብኝ?\n"
+        "• ጉንፋን ካጋጠመኝ ምን ማድረግ አለብኝ?\n"
+        "• መቼ ዶክተር ማንገር አለብኝ?"
     )
     bot.reply_to(message, welcome_msg)
 
@@ -56,14 +54,8 @@ def handle_message(message):
     user_id = str(message.from_user.id)
     logger.info(f"Received message from user {user_id}: {user_message}")
 
-    # Detect language for metrics
-    try:
-        lang = detect_language(user_message)
-    except:
-        lang = 'en'
-
-    # Track request with metrics
-    with RequestTimer(user_id=user_id, language=lang) as timer:
+    # Track request with metrics (language is now handled by Addis Assistant API)
+    with RequestTimer(user_id=user_id) as timer:
         try:
             # Generate response with automatic translation
             start_ai = time.time()
@@ -91,3 +83,23 @@ def handle_message(message):
     #     add_to_memory(user_id, response, role="assistant")
     # except Exception as e:
     #     logger.error(f"Memory storage error (non-critical): {e}")
+
+# ADD THIS BLOCK AT THE END
+if __name__ == "__main__":
+    print("🤖 Starting Telegram bot...")
+    print("🔑 API Key configured")
+    print("💬 Bot is ready to receive messages...")
+    
+    try:
+        # Test the API connection first
+        print("🧪 Testing API connection...")
+        test_response = generate_response("test", "startup_test")
+        print(f"🧪 API Test Result: {test_response[:100]}...")
+        
+        print("🚀 Starting bot polling...")
+        bot.polling(none_stop=True, timeout=60)
+        
+    except Exception as e:
+        print(f"❌ Bot failed to start: {e}")
+        import traceback
+        traceback.print_exc()

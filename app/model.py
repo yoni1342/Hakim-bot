@@ -1,10 +1,13 @@
-from ollama import chat
-import json, re, logging
+
+import os
+from dotenv import load_dotenv
+import json, re, logging, requests
 import app.tools as tools
 from app.memory import get_relevant_context
-from app.translator import translate_to_english, translate_from_english, is_english, detect_language
 
-MODEL_NAME = "qwen3:1.7b"  # Using smaller model for faster responses on CPU
+ADDIS_API_URL = "https://api.addisassistant.com/api/v1/chat_generate"
+load_dotenv()
+ADDIS_API_KEY = os.environ.get("ADDIS_ASSISTANT_API_KEY", "sk_ffee3fb8-108c-46fc-8a06-8db8b26a035b_3d005604e58bc8bb7ec35bd5313ef5b5f5c117fb020d0e20de39217418c59947")
 MAX_CHARS = 4000
 
 def clean_response(text: str) -> str:
@@ -112,181 +115,57 @@ def call_tool(name: str, arguments: dict):
         return func(**arguments)
     return {"error": f"Tool {name} not found"}
 
-def generate_response(user_prompt: str, user_id: str = None) -> str:
+def generate_response(user_prompt: str, user_id: str = None, target_language: str = "am") -> str:
     """
-    Generate a response to user prompt with automatic translation.
-
-    Workflow:
-    1. Detect language of user input
-    2. If not English, translate to English
-    3. Process with AI model (which works in English)
-    4. Translate response back to original language
+    Generate a response to user prompt using Addis Assistant API.
+    Args:
+        user_prompt: The user's message
+        user_id: Telegram user ID (optional)
+        target_language: Language code (default 'am')
+    Returns:
+        str: The assistant's reply
     """
     logger = logging.getLogger(__name__)
 
-    # Step 1: Detect language
-    try:
-        detected_lang = detect_language(user_prompt)
-        logger.info(f"Detected language: {detected_lang}")
-    except Exception as e:
-        logger.error(f"Language detection failed: {e}")
-        detected_lang = 'en'
-
-    # Step 2: Translate to English if needed
-    english_prompt = user_prompt
-    needs_translation = not is_english(user_prompt)
-
-    logger.info(f"Is English: {not needs_translation}, Needs translation: {needs_translation}")
-
-    if needs_translation:
-        logger.info(f"Translating input from {detected_lang} to English")
-        translation_result = translate_to_english(user_prompt)
-        english_prompt = translation_result.get('translated_text', user_prompt)
-        # Update detected_lang from Google's detection
-        if translation_result.get('source_language'):
-            detected_lang = translation_result['source_language']
-        logger.info(f"Translated input: {english_prompt}")
-        logger.info(f"Confirmed source language from Google: {detected_lang}")
-
-    # Step 3: Get conversation context from memory (DISABLED for speed)
-    context = ""
+    # Build conversation history if available
+    conversation_history = []
+    # If you want to use memory, you can fetch context here
     # if user_id:
-    #     context = get_relevant_context(user_id, english_prompt, limit=5)
+    #     context = get_relevant_context(user_id, user_prompt, limit=5)
+    #     for line in context.splitlines():
+    #         if line.startswith("User:"):
+    #             conversation_history.append({"role": "user", "content": line[5:].strip()})
+    #         elif line.startswith("Assistant:"):
+    #             conversation_history.append({"role": "assistant", "content": line[10:].strip()})
 
-    # Step 4: Build system prompt (always in English for the model)
-    system_prompt = (
-        "You are a knowledgeable, empathetic medical assistant helping patients understand health issues.\n\n"
-        "IMPORTANT GUIDELINES:\n"
-        "- Provide clear, actionable medical advice\n"
-        "- When someone mentions symptoms + medication, assess if it's normal or needs attention\n"
-        "- Suggest when to seek immediate medical care\n"
-        "- For misspelled drug names, try to identify the correct name\n"
-        "- Give practical symptom relief advice\n"
-        "- ALWAYS refer to previous conversation context when answering follow-up questions\n"
-        "- Maintain conversation continuity - remember what the user told you earlier\n\n"
-        "You can either:\n"
-        "1. Answer directly with medical advice (for symptom questions, general health info)\n"
-        "2. Use tools when specific drug/medical data is needed - output ONLY JSON:\n\n"
-        '{"function_call": {"name": "tool_name", "arguments": {...}}}\n\n'
-        "DO NOT mix text with JSON.\n\n"
-        "Available tools:\n"
-        "- drug_info(drug_name: str) - Get official drug information\n"
-        "- drug_interactions(drug_name: str, other_drug: str|None) - Check drug interactions\n"
-        "- internet_search(query: str) - Search medical information\n"
-        "- get_symptom_advice(symptom: str, medication_taken: str|None) - Get advice for symptoms like headache, fever, pain\n"
-        "- get_current_time() - Get current time\n\n"
-        "Example: 'I have headache after taking paracetamol' → Use get_symptom_advice('headache', 'paracetamol')\n"
-        "Example: 'Tell me about aspirin' → Use drug_info('aspirin')\n"
-    )
-
-    # Add context if available
-    if context:
-        system_prompt += f"\n\n📝 PREVIOUS CONVERSATION CONTEXT (use this to maintain continuity):\n{context}\n"
-
-    # Pre-process: detect if this is a symptom + medication query
-    prompt_lower = english_prompt.lower()
-    symptom_keywords = ["headache", "fever", "pain", "stomach", "nausea", "dizzy", "cough", "cold"]
-    medication_keywords = ["take", "took", "taking", "paracetamol", "ibuprofen", "aspirin", "medicine", "drug", "pill"]
-
-    has_symptom = any(keyword in prompt_lower for keyword in symptom_keywords)
-    has_medication = any(keyword in prompt_lower for keyword in medication_keywords)
-
-    # If symptom + medication mentioned, directly use symptom advisor
-    if has_symptom and has_medication and ("still" in prompt_lower or "not working" in prompt_lower or "feeling bad" in prompt_lower):
-        # Extract symptom
-        detected_symptom = None
-        for symptom in symptom_keywords:
-            if symptom in prompt_lower:
-                detected_symptom = symptom
-                break
-
-        # Extract medication (try to correct common misspellings)
-        medication_map = {
-            "parsnemol": "paracetamol",
-            "paracetmol": "paracetamol",
-            "ibuprofin": "ibuprofen",
-            "asprin": "aspirin"
+    headers = {
+        "Content-Type": "application/json",
+        "X-API-Key": ADDIS_API_KEY,
+    }
+    data = {
+        "prompt": user_prompt,
+        "target_language": target_language,
+        "generation_config": {
+            "temperature": 0.7
         }
+    }
+    if conversation_history:
+        data["conversation_history"] = conversation_history
 
-        detected_med = None
-        for word in prompt_lower.split():
-            clean_word = word.strip(".,!?")
-            if clean_word in medication_map:
-                detected_med = medication_map[clean_word]
-                break
-            elif clean_word in medication_keywords:
-                detected_med = clean_word
-                break
-
-        if detected_symptom:
-            tool_result = call_tool("get_symptom_advice", {
-                "symptom": detected_symptom,
-                "medication_taken": detected_med
-            })
-            english_response = format_tool_result("get_symptom_advice", tool_result)
-
-            # Translate back if needed
-            if needs_translation and detected_lang != 'en':
-                logger.info(f"Translating response back to {detected_lang}")
-                translation_result = translate_from_english(english_response, detected_lang)
-                return translation_result.get('translated_text', english_response)
-
-            return english_response
-
-    # Step 5: Generate response from AI model
     try:
-        response = chat(
-            model=MODEL_NAME,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": english_prompt}
-            ]
-        )
-        text = response["message"]["content"].strip()
+        response = requests.post(ADDIS_API_URL, headers=headers, json=data, timeout=30)
+        print(response.status_code, response);
+        if response.status_code != 200:
+            error_data = response.json()
+            error_message = error_data.get("error", {}).get("message", "Unknown error")
+            logger.error(f"Addis Assistant API error: {error_message}")
+            return f"⚠️ Sorry, Addis Assistant API error: {error_message}"
+        result = response.json()
+        # The response text may be under 'response_text' or 'text'
+        # reply = result.get("response_text") or result.get("text") or ""
+        reply = result.get("data", {}).get("response_text", "") or ""
 
-        # Attempt parsing as function_call JSON
-        english_response = None
-        try:
-            parsed = json.loads(text)
-            if "function_call" in parsed:
-                fn = parsed["function_call"]["name"]
-                args = parsed["function_call"].get("arguments", {})
-                tool_result = call_tool(fn, args)
-                english_response = format_tool_result(fn, tool_result)
-        except json.JSONDecodeError:
-            # Try to extract JSON block manually
-            json_match = re.search(r"\{.*\}", text, re.DOTALL)
-            if json_match:
-                try:
-                    parsed = json.loads(json_match.group())
-                    if "function_call" in parsed:
-                        fn = parsed["function_call"]["name"]
-                        args = parsed["function_call"].get("arguments", {})
-                        tool_result = call_tool(fn, args)
-                        english_response = format_tool_result(fn, tool_result)
-                except Exception as e:
-                    logging.error(f"Fallback JSON parse failed: {e}")
-
-        # If no tool call, use the assistant's text response
-        if english_response is None:
-            english_response = clean_response(text)
-
-        # Step 6: Translate response back to original language
-        if needs_translation and detected_lang != 'en':
-            logger.info(f"Translating response back to {detected_lang}")
-            translation_result = translate_from_english(english_response, detected_lang)
-            final_response = translation_result.get('translated_text', english_response)
-            logger.info(f"Final translated response: {final_response}")
-            return final_response
-
-        return english_response
-
+        return clean_response(reply)
     except Exception as e:
-        error_msg = f"⚠️ Sorry, I couldn't generate a response: {e}"
-
-        # Translate error message if needed
-        if needs_translation and detected_lang != 'en':
-            translation_result = translate_from_english(error_msg, detected_lang)
-            return translation_result.get('translated_text', error_msg)
-
-        return error_msg
+        logger.error(f"Addis Assistant API request failed: {str(e)}")
+        return f"⚠️ Sorry, Addis Assistant API request failed: {str(e)}"

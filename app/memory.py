@@ -11,7 +11,7 @@ from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
-# Initialize mem0 with Ollama embeddings
+
 config = {
     "llm": {
         "provider": "ollama",
@@ -37,12 +37,9 @@ config = {
         }
     },
 }
-
-# Initialize memory
 memory = Memory.from_config(config)
 
-# In-memory conversation history (simple approach for immediate context)
-# Format: {user_id: [(role, message, timestamp), ...]}
+
 conversation_history = defaultdict(list)
 MAX_HISTORY_PER_USER = 10
 
