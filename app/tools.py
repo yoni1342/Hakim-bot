@@ -6,7 +6,7 @@ from typing import Optional
 # -------------------------------
 # 1. Initialize SearxNG for web searches
 # -------------------------------
-search = SearxSearchWrapper(searx_host="http://localhost:8888")  # Replace with your SearxNG instance
+search = SearxSearchWrapper(searx_host="http://searxng:8080")  # Replace with your SearxNG instance
 OPENFDA_BASE = "https://api.fda.gov"
 
 # -------------------------------
